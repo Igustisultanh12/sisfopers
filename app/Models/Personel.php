@@ -183,18 +183,36 @@ class Personel extends Model
     public function ownedDocumentPaths(): array
     {
         $paths = [];
-        $collect = function ($model) use (&$paths) {
+        // Hanya kolom yang memang menyimpan berkas unggahan (bukan sembarang isian teks:
+        // isian bebas seperti nama_institusi='x/personel' dulu bisa membuka folder orang lain).
+        $fileKey = '/(photo|document|file|path|attachment|ktp|skep|ijazah|uploaded|^asn_sk$)/i';
+        $isPath = fn ($v) => is_string($v) && strlen($v) <= 255 && !str_contains($v, '..')
+            && preg_match('#^/?[A-Za-z0-9_\-]+(/[A-Za-z0-9_\-\.]+)+\.[A-Za-z0-9]{2,5}$#', $v);
+        $collectValue = function ($v) use (&$collectValue, &$paths, $isPath) {
+            if (is_array($v)) {
+                foreach ($v as $item) { $collectValue($item); }
+                return;
+            }
+            if (is_string($v) && $v !== '' && ($v[0] === '[' || $v[0] === '{')) {
+                $decoded = json_decode($v, true);
+                if (is_array($decoded)) { $collectValue($decoded); }
+                return;
+            }
+            if ($isPath($v)) {
+                $paths[] = ltrim($v, '/');
+            }
+        };
+        $collect = function ($model) use ($collectValue, $fileKey) {
             if (!$model) return;
-            foreach ($model->getAttributes() as $v) {
-                if (is_string($v) && str_contains($v, '/') && !str_contains($v, ' ') && strlen($v) <= 255) {
-                    $rel = ltrim($v, '/');
-                    $paths[] = $rel;
-                    $paths[] = basename($rel);
+            foreach ($model->getAttributes() as $key => $v) {
+                if (preg_match($fileKey, $key)) {
+                    $collectValue($v);
                 }
             }
         };
 
         $collect($this);
+        try { $collect($this->sinyalmen); } catch (\Throwable $e) {}
         foreach (['riwayatPendidikan', 'pengkinianData', 'jobHistories', 'customFormResponses', 'tickets'] as $rel) {
             try { foreach ($this->{$rel}()->get() as $m) { $collect($m); } } catch (\Throwable $e) {}
         }

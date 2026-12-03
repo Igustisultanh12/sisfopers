@@ -266,7 +266,7 @@ class JobHistoryController extends Controller
                 'nip' => 'required|string|max:100',
                 'asn_jenis' => 'required|in:CPNS,PNS,P3K,P3K Paruh Waktu',
                 'asn_tmt' => 'required|date',
-                'asn_sk' => 'nullable|file|max:2048',
+                'asn_sk' => 'nullable|file|mimes:pdf,jpg,jpeg,png|max:2048',
                 'provinsi' => ['required', 'string', 'max:255', Rule::exists('master_provinsi', 'nama')->where('is_active', true)],
                 'kabupaten' => 'required|string|max:255',
                 'kecamatan' => 'required|string|max:255',

@@ -148,7 +148,7 @@ Route::middleware(['auth:web,pju'])->group(function () {
 
         // Kepemilikan: personel biasa hanya boleh mengunduh berkasnya sendiri.
         // Staff (admin/komandan/koordinator/PJU) boleh melihat berkas personel.
-        \App\Support\DocumentAccess::authorize($cleanPath, $filename);
+        $allowed = \App\Support\DocumentAccess::resolve($cleanPath, $filename);
 
         $candidates = [
             storage_path('app/private/' . $cleanPath),
@@ -200,6 +200,11 @@ Route::middleware(['auth:web,pju'])->group(function () {
             } catch (\Throwable $e) {}
         }
 
+        // Personel: hanya path persis miliknya (tanpa pencarian nama berkas di folder lain).
+        if ($allowed !== null) {
+            $candidates = \App\Support\DocumentAccess::exactCandidates($allowed);
+        }
+
         foreach ($candidates as $candidate) {
             if (file_exists($candidate) && is_file($candidate) && is_readable($candidate)) {
                 $ext = strtolower(pathinfo($candidate, PATHINFO_EXTENSION));
@@ -209,7 +214,7 @@ Route::middleware(['auth:web,pju'])->group(function () {
                     'pdf' => 'application/pdf'
                 ];
                 $mime = $mimeTypes[$ext] ?? (@mime_content_type($candidate) ?: 'image/jpeg');
-                return response()->file($candidate, ['Content-Type' => $mime]);
+                return \App\Support\DocumentAccess::fileResponse($candidate);
             }
         }
 
@@ -234,7 +239,7 @@ Route::middleware(['auth:web,pju'])->group(function () {
         $filename = basename($cleanPath);
 
         // Kepemilikan: personel biasa hanya boleh mengunduh berkasnya sendiri.
-        \App\Support\DocumentAccess::authorize($cleanPath, $filename);
+        $allowed = \App\Support\DocumentAccess::resolve($cleanPath, $filename);
 
         $candidates = [
             storage_path('app/private/' . $cleanPath),
@@ -286,6 +291,11 @@ Route::middleware(['auth:web,pju'])->group(function () {
             } catch (\Throwable $e) {}
         }
 
+        // Personel: hanya path persis miliknya (tanpa pencarian nama berkas di folder lain).
+        if ($allowed !== null) {
+            $candidates = \App\Support\DocumentAccess::exactCandidates($allowed);
+        }
+
         foreach ($candidates as $candidate) {
             if (file_exists($candidate) && is_file($candidate) && is_readable($candidate)) {
                 $ext = strtolower(pathinfo($candidate, PATHINFO_EXTENSION));
@@ -295,7 +305,7 @@ Route::middleware(['auth:web,pju'])->group(function () {
                     'pdf' => 'application/pdf'
                 ];
                 $mime = $mimeTypes[$ext] ?? (@mime_content_type($candidate) ?: 'image/jpeg');
-                return response()->file($candidate, ['Content-Type' => $mime]);
+                return \App\Support\DocumentAccess::fileResponse($candidate);
             }
         }
 

@@ -179,7 +179,11 @@ class PersonelFormController extends Controller
                 // Validasi ekstensi yang diizinkan (PDF, JPG, JPEG, PNG)
                 $allowedExtensions = $req['file_types'] ?? ['pdf', 'jpg', 'jpeg', 'png'];
                 $ext = strtolower($file->getClientOriginalExtension());
-                if (!in_array($ext, array_map('strtolower', $allowedExtensions))) {
+                // Isi berkas juga harus PDF/gambar raster: ekstensi nama saja bisa dipalsukan
+                // (HTML berekstensi .pdf akan disimpan sebagai .html dan berjalan di browser admin).
+                $realMime = strtolower((string) $file->getMimeType());
+                $safeMimes = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'];
+                if (!in_array($ext, array_map('strtolower', $allowedExtensions)) || !in_array($realMime, $safeMimes, true)) {
                     return back()->withErrors([$fieldName => "Format berkas [{$req['name']}] harus berupa: " . implode(', ', $allowedExtensions)]);
                 }
 

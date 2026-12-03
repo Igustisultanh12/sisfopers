@@ -45,7 +45,7 @@ class TicketController extends Controller
         $rules = [
             'category'    => 'required|in:UBAH_FOTO,UBAH_DATA,CETAK_KTA',
             'description' => 'nullable|string|max:2000',
-            'attachment'  => 'nullable|file|max:5120',
+            'attachment'  => 'nullable|file|mimes:pdf,jpg,jpeg,png|max:5120',
         ];
 
         if ($category === 'UBAH_FOTO') {
