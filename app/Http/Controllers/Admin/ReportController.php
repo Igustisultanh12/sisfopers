@@ -140,28 +140,8 @@ class ReportController extends Controller
      */
     private function resolveScope(): array
     {
-        $user = auth()->user() ?: \Illuminate\Support\Facades\Auth::guard('pju')->user();
-        if (!$user) {
-            return [null, null];
-        }
-        // Akun PJU membawa kolom matra langsung.
-        if (!empty($user->matra) && !(method_exists($user, 'hasRole'))) {
-            return [$user->matra, null];
-        }
-        if (method_exists($user, 'hasRole')) {
-            if ($user->hasRole('admin')) {
-                return [null, null];
-            }
-            $personel = method_exists($user, 'personel') || isset($user->personel) ? $user->personel : null;
-            if ($user->hasRole('kordinator_matra')) {
-                return [$personel->matra ?? null, null];
-            }
-            if ($user->hasRole('kordinator_angkatan')) {
-                return [$personel->matra ?? null, $personel->angkatan ?? null];
-            }
-        }
-        // PJU dengan hasRole (jika ada) atau fallback: pakai matra bila tersedia.
-        return [$user->matra ?? null, null];
+        // Satu sumber cakupan untuk semua laporan (gagal-tertutup bila koordinator tanpa profil).
+        return \App\Support\StaffScope::resolve();
     }
 
     public function personelExcel()
@@ -191,18 +171,8 @@ class ReportController extends Controller
               });
         });
 
-        if ($user && isset($user->matra) && $user->matra) {
-            $query->where('matra', $user->matra);
-        } elseif ($user && method_exists($user, 'hasRole') && $user->hasRole('kordinator_matra') && $user->matra) {
-            $query->where('matra', $user->matra);
-        } elseif ($user && method_exists($user, 'hasRole') && $user->hasRole('kordinator_angkatan')) {
-            if ($user->matra) {
-                $query->where('matra', $user->matra);
-            }
-            if ($user->angkatan) {
-                $query->where('angkatan', $user->angkatan);
-            }
-        }
+        // Dulu memakai $user->matra yang selalu null untuk koordinator (laporan se-Indonesia).
+        \App\Support\StaffScope::applyToPersonel($query, $user);
 
         $data['personels'] = $query->with(['user'])
             ->get()
@@ -245,6 +215,7 @@ class ReportController extends Controller
     public function broadcastExcel($uuid)
     {
         $broadcast = \App\Models\Broadcast::where('uuid', $uuid)->firstOrFail();
+        $this->authorizeBroadcast($broadcast);
         $signer = $this->getSignerData();
         
         return Excel::download(
@@ -263,6 +234,7 @@ class ReportController extends Controller
     public function broadcastPdf($uuid)
     {
         $broadcast = \App\Models\Broadcast::where('uuid', $uuid)->firstOrFail();
+        $this->authorizeBroadcast($broadcast);
         
         $rankOrder = MasterKepangkatan::where('is_active', true)
             ->pluck('urutan', 'nama')
@@ -408,4 +380,12 @@ class ReportController extends Controller
             'Laporan_Rekapitulasi_Wilayah_Personel_KC_' . date('YmdHis') . '.xlsx'
         );
     }
-}
+
+    /** Koordinator/PJU bermatra hanya boleh melaporkan broadcast untuk semua matra atau matranya. */
+    private function authorizeBroadcast($broadcast): void
+    {
+        [$matra] = $this->resolveScope();
+        if ($matra && ($broadcast->target_type ?? null) !== 'ALL' && !empty($broadcast->matra) && $broadcast->matra !== $matra) {
+            abort(404);
+        }
+    }}

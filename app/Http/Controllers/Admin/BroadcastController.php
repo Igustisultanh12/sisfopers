@@ -16,6 +16,15 @@ use Illuminate\Support\Facades\Log;
 
 class BroadcastController extends Controller
 {
+
+    // Broadcast nasional (target ALL/matra/angkatan apa pun) hanya untuk ADMIN.
+    // Koordinator memakai BroadcastKoordinatorController yang memaksa cakupan matra/angkatan.
+    public function __construct()
+    {
+        $u = \Illuminate\Support\Facades\Auth::guard('web')->user();
+        abort_unless($u && method_exists($u, 'hasRole') && $u->hasRole('admin'), 403, 'Hanya Administrator yang diizinkan.');
+    }
+
     /**
      * Menampilkan Daftar Riwayat Distribusi Maklumat & Mobilisasi Pasukan
      */

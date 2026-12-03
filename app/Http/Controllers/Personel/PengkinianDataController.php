@@ -463,21 +463,8 @@ class PengkinianDataController extends Controller
         $user = $request->user();
         $query = PengkinianData::with(['personel.user', 'verifier']);
 
-        // Scope otomatis untuk Koordinator
-        if ($user->hasRole('kordinator_matra') && $user->matra) {
-            $query->whereHas('personel', function ($q) use ($user) {
-                $q->where('matra', $user->matra);
-            });
-        } elseif ($user->hasRole('kordinator_angkatan')) {
-            $query->whereHas('personel', function ($q) use ($user) {
-                if ($user->matra) {
-                    $q->where('matra', $user->matra);
-                }
-                if ($user->angkatan) {
-                    $q->where('angkatan', $user->angkatan);
-                }
-            });
-        }
+        // Cakupan koordinator dari profil personel-nya (users tidak punya kolom matra/angkatan).
+        \App\Support\StaffScope::applyViaPersonel($query, $user);
 
         if ($request->filled('search')) {
             $search = $request->search;
@@ -509,6 +496,7 @@ class PengkinianDataController extends Controller
         abort_unless($user->hasRole('admin') || $user->hasRole('kordinator_matra') || $user->hasRole('kordinator_angkatan'), 403);
 
         $item = PengkinianData::with('personel.user')->findOrFail($id);
+        \App\Support\StaffScope::authorize($item->personel, $user);
 
         $item->update([
             'status'      => 'APPROVED',
@@ -577,6 +565,7 @@ class PengkinianDataController extends Controller
         ]);
 
         $item = PengkinianData::with('personel.user')->findOrFail($id);
+        \App\Support\StaffScope::authorize($item->personel, $user);
 
         $item->update([
             'status'           => 'REJECTED',

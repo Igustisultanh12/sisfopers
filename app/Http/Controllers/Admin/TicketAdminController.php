@@ -16,21 +16,8 @@ class TicketAdminController extends Controller
         $user = $request->user();
         $query = Ticket::with(['personel.user', 'verifier', 'logs.user.personel', 'logs.user.role']);
 
-        // Scope otomatis untuk Koordinator Matra & Angkatan
-        if ($user->hasRole('kordinator_matra') && $user->matra) {
-            $query->whereHas('personel', function ($q) use ($user) {
-                $q->where('matra', $user->matra);
-            });
-        } elseif ($user->hasRole('kordinator_angkatan')) {
-            $query->whereHas('personel', function ($q) use ($user) {
-                if ($user->matra) {
-                    $q->where('matra', $user->matra);
-                }
-                if ($user->angkatan) {
-                    $q->where('angkatan', $user->angkatan);
-                }
-            });
-        }
+        // Cakupan koordinator dari profil personel-nya (users tidak punya kolom matra/angkatan).
+        \App\Support\StaffScope::applyViaPersonel($query, $user);
 
         // Filter Pencarian (No Tiket, Nama, NIKC)
         if ($request->filled('search')) {
@@ -65,18 +52,8 @@ class TicketAdminController extends Controller
         $user = $request->user();
         $ticket = Ticket::with('personel.user')->findOrFail($id);
 
-        // Authorization Scope Check
-        if ($user->hasRole('kordinator_matra') && $user->matra && $ticket->personel->matra !== $user->matra) {
-            abort(403, 'Anda tidak berwenang memproses tiket di luar matra Anda.');
-        }
-        if ($user->hasRole('kordinator_angkatan')) {
-            if ($user->matra && $ticket->personel->matra !== $user->matra) {
-                abort(403, 'Anda tidak berwenang memproses tiket di luar matra Anda.');
-            }
-            if ($user->angkatan && $ticket->personel->angkatan != $user->angkatan) {
-                abort(403, 'Anda tidak berwenang memproses tiket di luar angkatan Anda.');
-            }
-        }
+        // Cakupan koordinator
+        \App\Support\StaffScope::authorize($ticket->personel, $user);
 
         $request->validate([
             'status'           => 'required|in:DIPROSES,DISETUJUI,DITOLAK,SELESAI',

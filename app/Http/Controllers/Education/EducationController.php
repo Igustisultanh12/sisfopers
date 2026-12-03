@@ -122,17 +122,8 @@ class EducationController extends Controller
             $q->whereNull('verified_at');
         });
 
-        // Scope otomatis untuk Koordinator
-        if ($user->hasRole('kordinator_matra') && $user->matra) {
-            $query->where('matra', $user->matra);
-        } elseif ($user->hasRole('kordinator_angkatan')) {
-            if ($user->matra) {
-                $query->where('matra', $user->matra);
-            }
-            if ($user->angkatan) {
-                $query->where('angkatan', $user->angkatan);
-            }
-        }
+        // Cakupan koordinator dari profil personel-nya (users tidak punya kolom matra/angkatan).
+        \App\Support\StaffScope::applyToPersonel($query, $user);
 
         // Filter pencarian
         if ($request->filled('search')) {
@@ -281,13 +272,8 @@ class EducationController extends Controller
             $personel = Personel::find($personelId);
             if (!$personel) return false;
 
-            if ($user->hasRole('kordinator_matra')) {
-                return !$user->matra || $personel->matra === $user->matra;
-            }
-            if ($user->hasRole('kordinator_angkatan')) {
-                $matraMatch = !$user->matra || $personel->matra === $user->matra;
-                $angkatanMatch = !$user->angkatan || $personel->angkatan == $user->angkatan;
-                return $matraMatch && $angkatanMatch;
+            if ($user->hasRole('kordinator_matra') || $user->hasRole('kordinator_angkatan')) {
+                return \App\Support\StaffScope::allows($personel, $user);
             }
             return true;
         }

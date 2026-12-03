@@ -37,16 +37,8 @@ class MasterPersonelController extends Controller
         ]);
 
         $authUser = auth()->user();
-        if ($authUser->hasRole('kordinator_matra') && $authUser->matra) {
-            $query->where('matra', $authUser->matra);
-        } elseif ($authUser->hasRole('kordinator_angkatan')) {
-            if ($authUser->matra) {
-                $query->where('matra', $authUser->matra);
-            }
-            if ($authUser->angkatan) {
-                $query->where('angkatan', $authUser->angkatan);
-            }
-        }
+        // Cakupan koordinator dari profil personel-nya (users tidak punya kolom matra/angkatan).
+        \App\Support\StaffScope::applyToPersonel($query, $authUser);
 
         // Search Handlers
         if ($request->filled('search')) {
@@ -138,9 +130,11 @@ class MasterPersonelController extends Controller
     public function printAccountPdf($uuid, Request $request)
     {
         $personel = Personel::where('uuid', $uuid)->with('user')->firstOrFail();
-        $password = $request->query('pwd');
-        if (empty($password)) {
-            $password = $personel->nik;
+        \App\Support\StaffScope::authorize($personel);
+        // Kata sandi tidak lagi diisi NIK secara otomatis (NIK bukan rahasia).
+        $password = (string) $request->query('pwd', '');
+        if ($password === '') {
+            $password = '(gunakan kata sandi yang Anda buat sendiri)';
         }
 
         $currentUser     = auth()->user();
@@ -235,6 +229,10 @@ class MasterPersonelController extends Controller
         // koordinator (yang juga diterima grup /admin) bisa membuat akun admin baru.
         $authUser = \Illuminate\Support\Facades\Auth::guard('web')->user() ?: \Illuminate\Support\Facades\Auth::guard('pju')->user();
         $isAdmin = $authUser && method_exists($authUser, 'hasRole') && $authUser->hasRole('admin');
+        // Koordinator hanya boleh mendaftarkan personel di dalam cakupan matra/angkatan-nya.
+        if (!$isAdmin) {
+            abort_unless(\App\Support\StaffScope::allows((object) ['matra' => $validated['matra'], 'angkatan' => $validated['angkatan']], $authUser), 403, 'Personel di luar cakupan matra/angkatan Anda.');
+        }
 
         DB::beginTransaction();
         try {
@@ -325,17 +323,8 @@ class MasterPersonelController extends Controller
         $authUser = auth()->user();
         $personel = Personel::where('uuid', $uuid)->with('user.role')->firstOrFail();
 
-        if ($authUser->hasRole('kordinator_matra') && $authUser->matra && $personel->matra !== $authUser->matra) {
-            abort(403, 'Anda tidak berwenang mengedit personel di luar matra Anda.');
-        }
-        if ($authUser->hasRole('kordinator_angkatan')) {
-            if ($authUser->matra && $personel->matra !== $authUser->matra) {
-                abort(403, 'Anda tidak berwenang mengedit personel di luar matra Anda.');
-            }
-            if ($authUser->angkatan && $personel->angkatan != $authUser->angkatan) {
-                abort(403, 'Anda tidak berwenang mengedit personel di luar angkatan Anda.');
-            }
-        }
+        \App\Support\StaffScope::authorize($personel, $authUser);
+        $this->guardPrivilegedTarget($personel, $authUser);
 
         return Inertia::render('Admin/Personel/Edit', [
             'personel' => $personel,
@@ -354,17 +343,8 @@ class MasterPersonelController extends Controller
         $personel = Personel::where('uuid', $uuid)->firstOrFail();
         $user = User::findOrFail($personel->user_id);
 
-        if ($authUser->hasRole('kordinator_matra') && $authUser->matra && $personel->matra !== $authUser->matra) {
-            abort(403, 'Anda tidak berwenang mengubah personel di luar matra Anda.');
-        }
-        if ($authUser->hasRole('kordinator_angkatan')) {
-            if ($authUser->matra && $personel->matra !== $authUser->matra) {
-                abort(403, 'Anda tidak berwenang mengubah personel di luar matra Anda.');
-            }
-            if ($authUser->angkatan && $personel->angkatan != $authUser->angkatan) {
-                abort(403, 'Anda tidak berwenang mengubah personel di luar angkatan Anda.');
-            }
-        }
+        \App\Support\StaffScope::authorize($personel, $authUser);
+        $this->guardPrivilegedTarget($personel, $authUser);
 
         // Jika bukan Administrator, kunci role agar tidak dapat diubah oleh Koordinator
         if (!$authUser->hasRole('admin')) {
@@ -469,4 +449,16 @@ class MasterPersonelController extends Controller
             return back()->withErrors(['error' => 'Gagal menghapus data: ' . $e->getMessage()]);
         }
     }
-}
+
+    /**
+     * Koordinator tidak boleh mengubah personel yang akunnya berperan staff
+     * (admin/koordinator/komandan): mencegah pengambilalihan email/username akun lebih tinggi.
+     */
+    private function guardPrivilegedTarget($personel, $authUser): void
+    {
+        if ($authUser && method_exists($authUser, 'hasRole') && $authUser->hasRole('admin')) {
+            return;
+        }
+        $targetRole = $personel->user?->role?->name ?? \App\Models\User::with('role')->find($personel->user_id)?->role?->name;
+        abort_unless($targetRole === null || $targetRole === 'personel', 403, 'Hanya Administrator yang dapat mengubah akun staff.');
+    }}

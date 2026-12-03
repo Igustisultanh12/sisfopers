@@ -41,7 +41,10 @@ class ViconController extends Controller
             ->paginate(15);
 
         // Daftar personel untuk modal pemilihan undangan
-        $personels = Personel::select('id', 'user_id', 'full_name', 'pangkat', 'nikc', 'matra', 'angkatan', 'photo_profile')
+        $personelQuery = Personel::select('id', 'user_id', 'full_name', 'pangkat', 'nikc', 'matra', 'angkatan', 'photo_profile');
+        // Koordinator/PJU bermatra hanya melihat personel dalam cakupannya.
+        \App\Support\StaffScope::applyToPersonel($personelQuery);
+        $personels = $personelQuery
             ->orderBy('full_name')
             ->limit(500)
             ->get()
@@ -162,7 +165,7 @@ class ViconController extends Controller
     public function adminRoom(Request $request, $uuid)
     {
         $user = Auth::user();
-        $room = ViconRoom::with(['host', 'participants.personel', 'messages'])
+        $room = ViconRoom::with(['host', 'participants.personel:id,full_name,pangkat,photo_profile,matra,angkatan', 'messages'])
             ->where('uuid', $uuid)
             ->firstOrFail();
 
@@ -201,6 +204,9 @@ class ViconController extends Controller
 
         $appId = Setting::where('key', 'agora_app_id')->value('value') ?: env('AGORA_APP_ID', '19daeb63b0ec46f2b02197c9fbbe81d6');
 
+        // Token tamu peserta lain tidak perlu dikirim ke klien.
+        $room->participants->each->makeHidden(['guest_token']);
+
         return Inertia::render('Admin/Vicon/Room', [
             'room' => $room,
             'currentParticipant' => $participant,
@@ -222,7 +228,7 @@ class ViconController extends Controller
         ]);
 
         $personelIds = $request->input('personel_ids');
-        $personels = Personel::whereIn('id', $personelIds)->get();
+        $personels = \App\Support\StaffScope::applyToPersonel(Personel::whereIn('id', $personelIds))->get();
 
         $added = [];
         foreach ($personels as $pers) {
@@ -323,7 +329,8 @@ class ViconController extends Controller
             ->whereIn('id', $roomIds)
             ->where('status', 'ACTIVE')
             ->orderBy('started_at', 'desc')
-            ->get();
+            ->get()
+            ->each(fn ($r) => $this->scrubRoom($r));
 
         $rank = $personel ? Personel::formatLongRank($personel->pangkat) : '';
         $displayName = $personel ? trim("{$rank} {$personel->full_name}") : $user->name;
@@ -392,7 +399,7 @@ class ViconController extends Controller
         $user = Auth::user();
         $personel = $user->personel;
 
-        $room = ViconRoom::with(['host', 'participants.personel', 'messages'])
+        $room = ViconRoom::with(['host', 'participants.personel:id,full_name,pangkat,photo_profile,matra,angkatan', 'messages'])
             ->where('uuid', $uuid)
             ->firstOrFail();
 
@@ -414,8 +421,8 @@ class ViconController extends Controller
             return redirect()->route('personel.vicon.index')->with('error', 'Masuki ruang ini melalui kode & kata sandi undangan.');
         }
 
-        // Jangan bocorkan passcode ruang ke klien.
-        $room->makeHidden(['guest_passcode']);
+        // Jangan bocorkan passcode ruang & token tamu ke klien.
+        $this->scrubRoom($room);
 
         if (!$participant) {
             $rank = $personel ? Personel::formatLongRank($personel->pangkat) : '';
@@ -751,4 +758,12 @@ class ViconController extends Controller
             'message' => $msg,
         ]);
     }
-}
+
+    /** Sembunyikan passcode ruang & token tamu dari payload untuk personel. */
+    private function scrubRoom($room): void
+    {
+        $room->makeHidden(['guest_passcode']);
+        if ($room->relationLoaded('participants')) {
+            $room->participants->each->makeHidden(['guest_token']);
+        }
+    }}

@@ -24,17 +24,8 @@ class VerificationController extends Controller
             $q->where('status_verification', 'PENDING');
         })->with(['user', 'registration', 'jobHistories']);
 
-        // Scope otomatis untuk Koordinator
-        if ($user->hasRole('kordinator_matra') && $user->matra) {
-            $query->where('matra', $user->matra);
-        } elseif ($user->hasRole('kordinator_angkatan')) {
-            if ($user->matra) {
-                $query->where('matra', $user->matra);
-            }
-            if ($user->angkatan) {
-                $query->where('angkatan', $user->angkatan);
-            }
-        }
+        // Cakupan koordinator dari profil personel-nya (users tidak punya kolom matra/angkatan).
+        \App\Support\StaffScope::applyToPersonel($query, $user);
 
         // Handler Filter Pencarian Taktis
         if ($request->filled('search')) {
@@ -65,17 +56,7 @@ class VerificationController extends Controller
         $user = Auth::user();
         $personel = Personel::where('uuid', $uuid)->with(['user', 'registration'])->firstOrFail();
         
-        if ($user->hasRole('kordinator_matra') && $user->matra && $personel->matra !== $user->matra) {
-            abort(403, 'Anda tidak berwenang mengakses data pendaftar di luar matra Anda.');
-        }
-        if ($user->hasRole('kordinator_angkatan')) {
-            if ($user->matra && $personel->matra !== $user->matra) {
-                abort(403, 'Anda tidak berwenang mengakses data pendaftar di luar matra Anda.');
-            }
-            if ($user->angkatan && $personel->angkatan != $user->angkatan) {
-                abort(403, 'Anda tidak berwenang mengakses data pendaftar di luar angkatan Anda.');
-            }
-        }
+        \App\Support\StaffScope::authorize($personel, $user);
 
         return Inertia::render('Admin/Verification/Show', [
             'pendaftar' => $personel
@@ -94,7 +75,8 @@ class VerificationController extends Controller
 
         DB::beginTransaction();
         try {
-            $personel = Personel::where('uuid', $uuid)->firstOrFail();
+        $personel = Personel::where('uuid', $uuid)->firstOrFail();
+        \App\Support\StaffScope::authorize($personel);
             $registration = Registration::where('personel_id', $personel->id)->firstOrFail();
 
             $registration->update([
@@ -166,6 +148,7 @@ class VerificationController extends Controller
     public function uploadDocument(Request $request, $uuid)
     {
         $personel = Personel::where('uuid', $uuid)->firstOrFail();
+        \App\Support\StaffScope::authorize($personel);
         
         $request->validate([
             'type' => 'required|in:photo_profile,ktp_document',

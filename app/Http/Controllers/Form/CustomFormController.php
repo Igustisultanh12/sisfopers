@@ -74,8 +74,9 @@ class CustomFormController extends Controller
         }
 
         // Jika koordinator matra, bisa difilter relevan dengan matranya
-        if ($current['role'] === 'kordinator_matra' && isset($current['user']->matra) && $current['user']->matra) {
-            $matra = strtoupper($current['user']->matra);
+        [$scopeMatra] = \App\Support\StaffScope::resolve();
+        if (!$this->isAdmin() && $scopeMatra) {
+            $matra = strtoupper($scopeMatra);
             $query->where(function ($q) use ($matra) {
                 $q->where('target_matra', 'ALL')
                   ->orWhere('target_matra', $matra);
@@ -252,6 +253,7 @@ class CustomFormController extends Controller
     {
         $current = $this->getCurrentUser();
         $form = CustomForm::where('uuid', $uuid)->firstOrFail();
+        $this->authorizeForm($form, 'manage');
 
         $angkatanList = Personel::whereNotNull('angkatan')
             ->distinct()
@@ -274,6 +276,7 @@ class CustomFormController extends Controller
     {
         $current = $this->getCurrentUser();
         $form = CustomForm::where('uuid', $uuid)->firstOrFail();
+        $this->authorizeForm($form, 'manage');
 
         $validated = $request->validate([
             'title' => 'required|string|max:255',
@@ -326,6 +329,7 @@ class CustomFormController extends Controller
     public function toggleStatus($uuid)
     {
         $form = CustomForm::where('uuid', $uuid)->firstOrFail();
+        $this->authorizeForm($form, 'manage');
         $form->is_active = !$form->is_active;
         $form->save();
 
@@ -339,6 +343,7 @@ class CustomFormController extends Controller
     public function destroy($uuid)
     {
         $form = CustomForm::where('uuid', $uuid)->firstOrFail();
+        $this->authorizeForm($form, 'manage');
         $form->delete();
 
         return back()->with('success', 'Formulir berhasil dihapus.');
@@ -351,10 +356,13 @@ class CustomFormController extends Controller
     {
         $current = $this->getCurrentUser();
         $form = CustomForm::where('uuid', $uuid)->firstOrFail();
+        $this->authorizeForm($form, 'view');
 
         $query = CustomFormResponse::with(['personel.user', 'personel.sinyalmen', 'personel.jobHistories'])
             ->where('form_id', $form->id)
             ->latest('submitted_at');
+        // Responden di luar cakupan matra/angkatan pemanggil tidak ditampilkan.
+        \App\Support\StaffScope::applyViaPersonel($query);
 
         // Filter status seleksi
         if ($request->filled('status') && $request->status !== 'ALL') {
@@ -397,6 +405,7 @@ class CustomFormController extends Controller
     public function responseDetail($uuid, $responseUuid)
     {
         $form = CustomForm::where('uuid', $uuid)->firstOrFail();
+        $this->authorizeForm($form, 'view');
         $response = CustomFormResponse::with([
             'personel.user',
             'personel.sinyalmen',
@@ -406,6 +415,7 @@ class CustomFormController extends Controller
         ->where('form_id', $form->id)
         ->where('uuid', $responseUuid)
         ->firstOrFail();
+        \App\Support\StaffScope::authorize($response->personel);
 
         return response()->json([
             'success' => true,
@@ -421,10 +431,12 @@ class CustomFormController extends Controller
     {
         $current = $this->getCurrentUser();
         $form = CustomForm::where('uuid', $uuid)->firstOrFail();
+        $this->authorizeForm($form, 'view');
         $response = CustomFormResponse::with('personel.user')
             ->where('form_id', $form->id)
             ->where('uuid', $responseUuid)
             ->firstOrFail();
+        \App\Support\StaffScope::authorize($response->personel);
 
         $validated = $request->validate([
             'status' => 'required|string|in:SUBMITTED,VERIFIED,ACCEPTED,REJECTED',
@@ -518,4 +530,36 @@ class CustomFormController extends Controller
 
         return redirect()->route('personel.form.show', $form->uuid);
     }
-}
+
+    private function isAdmin(): bool
+    {
+        $u = Auth::guard('web')->user();
+        return $u && method_exists($u, 'hasRole') && $u->hasRole('admin');
+    }
+
+    /**
+     * manage: hanya admin atau pembuat formulir.
+     * view  : admin, pembuat, atau staff yang sasaran matra formulirnya mencakup matranya
+     *         (jawaban responden tetap dibatasi cakupan lewat StaffScope).
+     */
+    private function authorizeForm(CustomForm $form, string $mode): void
+    {
+        if ($this->isAdmin()) {
+            return;
+        }
+        $pju = Auth::guard('pju')->user();
+        $web = Auth::guard('web')->user();
+        $isCreator = ($pju && (int) $form->created_by_pju_id === (int) $pju->id)
+            || (!$pju && $web && (int) $form->created_by_user_id === (int) $web->id);
+        if ($isCreator) {
+            return;
+        }
+        if ($mode === 'view') {
+            [$matra] = \App\Support\StaffScope::resolve();
+            if ($matra !== \App\Support\StaffScope::NONE
+                && (!$matra || in_array($form->target_matra, ['ALL', $matra], true))) {
+                return;
+            }
+        }
+        abort(403, 'Anda tidak berwenang mengelola formulir ini.');
+    }}
