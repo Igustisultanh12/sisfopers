@@ -75,7 +75,8 @@ class AuthController extends Controller
             return back()->withErrors(['username' => \App\Support\LoginThrottle::message($wait)])->withInput($request->only('username'));
         }
 
-        if (Auth::attempt(['username' => $credentials['username'], 'password' => $credentials['password']], $request->boolean('remember'))) {
+        // Tanpa "ingat saya": menutup browser = logout (lihat config/session.php expire_on_close).
+        if (Auth::attempt(['username' => $credentials['username'], 'password' => $credentials['password']], false)) {
             $user = Auth::user();
 
             if (!$user->is_active) {
@@ -123,8 +124,8 @@ class AuthController extends Controller
         }
 
         // 2. Cek Login Akun PJU (Tabel Terpisah pjus)
-        $pjuAttempt = Auth::guard('pju')->attempt(['email' => $credentials['username'], 'password' => $credentials['password']], $request->boolean('remember'))
-            || Auth::guard('pju')->attempt(['username' => $credentials['username'], 'password' => $credentials['password']], $request->boolean('remember'));
+        $pjuAttempt = Auth::guard('pju')->attempt(['email' => $credentials['username'], 'password' => $credentials['password']], false)
+            || Auth::guard('pju')->attempt(['username' => $credentials['username'], 'password' => $credentials['password']], false);
 
         if ($pjuAttempt) {
             $pju = Auth::guard('pju')->user();

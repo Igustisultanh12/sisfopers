@@ -119,17 +119,7 @@
             </p>
           </div>
 
-          <div class="flex items-center justify-between">
-            <label class="flex items-center gap-2 text-sm select-none cursor-pointer" :class="settings?.login_background ? 'text-slate-300' : 'text-slate-600'">
-              <input 
-                type="checkbox" 
-                v-model="form.remember" 
-                class="w-4 h-4 rounded focus:ring-offset-0" 
-                :class="settings?.login_background ? 'bg-white/10 border-white/10 text-orange-500 focus:ring-0' : 'text-[#2563EB] border-[#E2E8F0] focus:ring-[#2563EB]'"
-              />
-              Ingat Saya
-            </label>
-          </div>
+          <!-- "Ingat Saya" dihapus: menutup browser = logout (sesi tidak disimpan di luar browser). -->
 
           <button 
             type="submit" 
