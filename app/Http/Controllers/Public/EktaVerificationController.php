@@ -39,7 +39,7 @@ class EktaVerificationController extends Controller
 
     /**
      * Helper untuk sensor nomor registrasi NIKC / NRP
-     * Contoh: "12000018012200216" -> "120000180122*****"
+     * Contoh: "12000018012200216" -> "*************0216"
      */
     private function maskIdentifier(?string $id): string
     {
@@ -47,10 +47,9 @@ class EktaVerificationController extends Controller
         $len = strlen($id);
         if ($len <= 6) return $id;
 
-        $visibleLen = max(6, (int) round($len * 0.65));
-        $maskedLen = $len - $visibleLen;
-
-        return substr($id, 0, $visibleLen) . str_repeat('*', $maskedLen);
+        // Hanya 4 digit terakhir yang ditampilkan (dulu ~65% digit terlihat, termasuk kode
+        // wilayah/tanggal lahir). Cukup untuk dicocokkan dengan kartu fisik.
+        return str_repeat('*', $len - 4) . substr($id, -4);
     }
 
     /**

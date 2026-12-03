@@ -21,7 +21,8 @@ class TicketController extends Controller
         }
 
         $tickets = Ticket::where('personel_id', $personel->id)
-            ->with(['verifier', 'logs.user.personel', 'logs.user.role'])
+            // Data staff pemeriksa dibatasi ke nama & peran (dulu profil lengkap: NIK, HP, alamat).
+            ->with(['verifier:id,username', 'logs.user:id,role_id', 'logs.user.personel:id,user_id,full_name,pangkat', 'logs.user.role:id,name'])
             ->latest()
             ->get();
 

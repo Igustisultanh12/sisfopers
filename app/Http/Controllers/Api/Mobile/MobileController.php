@@ -175,12 +175,14 @@ class MobileController extends Controller
         $request->validate(['username' => 'required|string|max:150']);
         $actor = DeviceGuard::findActor($request->input('username'));
         $email = $actor->email ?? null;
+        // Respons seragam: tidak membocorkan apakah akun ada atau alamat emailnya.
+        $generic = ['success' => true, 'message' => 'Bila akun terdaftar dan memiliki email, tautan pelepasan perangkat telah dikirim ke email akun tersebut. Bila tidak menerima email dalam beberapa menit, hubungi Administrator.'];
         if (!$actor || !$email) {
-            return response()->json([
-                'success' => false,
-                'code' => 'no_email',
-                'message' => 'Akun tidak ditemukan atau belum memiliki email terdaftar. Hubungi Administrator untuk melepaskan perangkat.',
-            ], 422);
+            return response()->json($generic);
+        }
+        // Satu email per akun per 10 menit (cegah spam ke kotak masuk korban).
+        if (!\Illuminate\Support\Facades\Cache::add('device_release_cd:' . get_class($actor) . ':' . $actor->getKey(), 1, now()->addMinutes(10))) {
+            return response()->json($generic);
         }
 
         $plain = Str::random(48);
@@ -198,17 +200,9 @@ class MobileController extends Controller
             ));
         } catch (\Throwable $e) {
             \Illuminate\Support\Facades\Log::error('Email pelepasan perangkat gagal: ' . $e->getMessage());
-            return response()->json([
-                'success' => false,
-                'code' => 'mail_failed',
-                'message' => 'Email gagal dikirim. Silakan coba lagi atau hubungi Administrator.',
-            ], 500);
         }
 
-        return response()->json([
-            'success' => true,
-            'message' => 'Tautan pelepasan perangkat telah dikirim ke email ' . DeviceGuard::maskEmail($email) . '. Buka email tersebut untuk melanjutkan.',
-        ]);
+        return response()->json($generic);
     }
 
     public function me(Request $request)
@@ -225,8 +219,13 @@ class MobileController extends Controller
     {
         $token = $request->attributes->get('mobile_token');
 
-        if ($request->filled('fcm_token')) {
-            MobileDevice::where('fcm_token', $request->input('fcm_token'))->delete();
+        // Hanya perangkat milik akun token ini yang dihapus (dulu siapa pun tanpa login
+        // bisa menghapus baris perangkat orang lain bila tahu fcm_token-nya).
+        if ($token && $request->filled('fcm_token')) {
+            MobileDevice::where('fcm_token', $request->input('fcm_token'))
+                ->where('tokenable_type', $token->tokenable_type)
+                ->where('tokenable_id', $token->tokenable_id)
+                ->delete();
         }
         if ($token) {
             $token->delete();
@@ -266,8 +265,15 @@ class MobileController extends Controller
 
     public function unregisterDevice(Request $request)
     {
+        $actor = $this->actor();
+        if (!$actor) {
+            return $this->unauthenticated();
+        }
         $request->validate(['fcm_token' => 'required|string|max:255']);
-        MobileDevice::where('fcm_token', $request->input('fcm_token'))->delete();
+        MobileDevice::where('fcm_token', $request->input('fcm_token'))
+            ->where('tokenable_type', get_class($actor))
+            ->where('tokenable_id', $actor->getKey())
+            ->delete();
 
         return response()->json(['success' => true]);
     }

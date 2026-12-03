@@ -92,8 +92,8 @@ class HandleInertiaRequests extends Middleware
                 'needKewilayahanUpdate' => $needKewilayahanUpdate,
 
                 // HUB SYNC NOTIFIKASI GLOBAL (Bypass Cache Proxy Tunnel via Direct DB Query)
-                'unread_notifications_count' => $user ? DB::table('notifications')->where('notifiable_id', $user->id)->whereNull('read_at')->count() : 0,
-                'all_notifications'          => $user ? DB::table('notifications')->where('notifiable_id', $user->id)->latest()->take(10)->get()->map(function ($notif) {
+                'unread_notifications_count' => $user ? DB::table('notifications')->where('notifiable_type', $user->getMorphClass())->where('notifiable_id', $user->id)->whereNull('read_at')->count() : 0,
+                'all_notifications'          => $user ? DB::table('notifications')->where('notifiable_type', $user->getMorphClass())->where('notifiable_id', $user->id)->latest()->take(10)->get()->map(function ($notif) {
                     return [
                         'id'         => $notif->id,
                         'type'       => $notif->type,

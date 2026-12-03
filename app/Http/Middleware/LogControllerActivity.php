@@ -30,13 +30,18 @@ class LogControllerActivity
         $role = (auth()->check() && auth()->user()->role) ? auth()->user()->role->name : '-';
 
         $method = $request->method();
-        $url = $request->fullUrl();
+        // Path saja: query string bisa berisi token (mis. tautan lepas perangkat) atau kata sandi.
+        $url = $request->url();
         $routeName = $request->route() ? $request->route()->getName() : '-';
         $ip = $request->ip();
         $status = $response->getStatusCode();
 
         // Sanitasi parameter sensitif
-        $input = $request->except(['password', 'password_confirmation', '_token', 'secret', 'code']);
+        $input = $request->except([
+            'password', 'password_confirmation', 'current_password', '_token', 'secret', 'code',
+            'token', 'otp', 'otp_code', 'pwd', 'dob', 'identity', 'nik', 'nikc', 'fcm_token',
+            'passcode', 'guest_passcode', 'cf-turnstile-response', 'turnstile_token',
+        ]);
 
         Log::info("CONTROLLER ACTIVITY: [{$method}] {$url} | Status: {$status} | User: {$username} (ID: {$userId}, Role: {$role}) | Route: {$routeName} | IP: {$ip} | Duration: {$executionTime}ms", [
             'method' => $method,
