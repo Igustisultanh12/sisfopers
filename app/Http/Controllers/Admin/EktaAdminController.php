@@ -15,6 +15,17 @@ use Inertia\Inertia;
 
 class EktaAdminController extends Controller
 {
+    /** Batas percobaan OTP salah sebelum OTP dihanguskan. */
+    private const OTP_MAX_ATTEMPTS = 5;
+
+    // Penerbitan E-KTA & pengaturan kartu (tanda tangan, cap, pejabat) hanya untuk ADMIN.
+    // Rute berada di grup /admin yang juga menerima koordinator, jadi dijaga di sini.
+    public function __construct()
+    {
+        $u = \Illuminate\Support\Facades\Auth::guard('web')->user();
+        abort_unless($u && method_exists($u, 'hasRole') && $u->hasRole('admin'), 403, 'Hanya Administrator yang diizinkan.');
+    }
+
     /**
      * Tampilkan halaman utama Manajemen E-KTA Admin
      */
@@ -101,34 +112,11 @@ class EktaAdminController extends Controller
      */
     public function show($id)
     {
-        $personel = Personel::with(['user', 'sinyalmen', 'ekta'])->findOrFail($id);
+        // Halaman detail terpisah (Admin/Ekta/Show) tidak pernah dibuat; detail kartu
+        // ditampilkan di halaman indeks, jadi arahkan ke sana dengan pencarian personel ini.
+        $personel = Personel::findOrFail($id);
 
-        $settings = Setting::whereIn('key', [
-            'ekta_logo_komcad',
-            'ekta_signature',
-            'ekta_stamp',
-            'ekta_signer_name',
-            'ekta_signer_rank',
-            'ekta_signer_title',
-            'ekta_font_family',
-            'ekta_font_size',
-        ])->pluck('value', 'key')->toArray();
-
-        $ektaSettings = [
-            'logo_komcad'  => $settings['ekta_logo_komcad'] ?? null,
-            'signature'    => $settings['ekta_signature'] ?? null,
-            'stamp'        => $settings['ekta_stamp'] ?? null,
-            'signer_name'  => $settings['ekta_signer_name'] ?? 'Sri Yanto, S.T.',
-            'signer_rank'  => $settings['ekta_signer_rank'] ?? 'Laksamana Muda TNI',
-            'signer_title' => $settings['ekta_signer_title'] ?? 'Direktur Jenderal Potensi Pertahanan',
-            'font_family'  => $settings['ekta_font_family'] ?? 'Arial',
-            'font_size'    => $settings['ekta_font_size'] ?? '11px',
-        ];
-
-        return Inertia::render('Admin/Ekta/Show', [
-            'personel'     => $personel,
-            'ektaSettings' => $ektaSettings,
-        ]);
+        return redirect()->route('admin.ekta.index', ['search' => $personel->nikc ?: $personel->full_name]);
     }
 
     /**
@@ -148,6 +136,7 @@ class EktaAdminController extends Controller
             'ekta_otp_code'       => $otp,
             'ekta_otp_expires_at' => $expiresAt->timestamp,
             'ekta_otp_verified'   => false,
+            'ekta_otp_attempts'   => 0,
         ]);
 
         $recipientEmail = $admin->email ?: 'admin@sisfopers.site';
@@ -171,7 +160,6 @@ class EktaAdminController extends Controller
         return response()->json([
             'success'   => true,
             'message'   => "Kode OTP 6-digit berhasil dikirimkan ke email resmi {$recipientEmail}.",
-            'debug_otp' => config('app.debug') ? $otp : null,
         ]);
     }
 
@@ -194,13 +182,24 @@ class EktaAdminController extends Controller
             ], 422);
         }
 
-        if (trim($request->otp) !== (string) $savedOtp) {
+        if (!hash_equals((string) $savedOtp, trim($request->otp))) {
+            $attempts = (int) session('ekta_otp_attempts', 0) + 1;
+            if ($attempts >= self::OTP_MAX_ATTEMPTS) {
+                session()->forget(['ekta_otp_code', 'ekta_otp_expires_at', 'ekta_otp_verified', 'ekta_otp_attempts']);
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Terlalu banyak percobaan salah. Kode OTP dibatalkan, silakan minta kode baru.',
+                ], 429);
+            }
+            session(['ekta_otp_attempts' => $attempts]);
             return response()->json([
                 'success' => false,
                 'message' => 'Kode OTP yang dimasukkan tidak cocok. Periksa kembali kotak masuk email Anda.',
             ], 422);
         }
 
+        // OTP sekali pakai: kode dihapus, tersisa tanda "terverifikasi" untuk satu penerbitan.
+        session()->forget(['ekta_otp_code', 'ekta_otp_attempts']);
         session(['ekta_otp_verified' => true]);
 
         return response()->json([
@@ -214,6 +213,14 @@ class EktaAdminController extends Controller
      */
     public function publish(Request $request, $id)
     {
+        // OTP wajib diverifikasi di server (dulu hanya dijaga tampilan) dan belum kedaluwarsa.
+        $otpOk = session('ekta_otp_verified') === true
+            && now()->timestamp <= (int) session('ekta_otp_expires_at', 0);
+        if (!$otpOk) {
+            abort(403, 'Verifikasi OTP penerbitan E-KTA diperlukan.');
+        }
+        // Tanda verifikasi dihapus setelah penerbitan berhasil (lihat akhir metode ini).
+
         $personel = Personel::with(['user', 'sinyalmen', 'ekta'])->findOrFail($id);
 
         $request->validate([
@@ -282,6 +289,9 @@ class EktaAdminController extends Controller
 
         $verifyCode = 'KTA-' . $tahunLulus . '-' . strtoupper(Str::random(8));
 
+        // Catat nilai lama bila ini penerbitan ulang (kode QR lama otomatis tidak berlaku).
+        $previous = $personel->ekta ? $personel->ekta->only(['nomor_kta', 'verify_code', 'status', 'issued_at']) : null;
+
         $ekta = Ekta::updateOrCreate(
             ['personel_id' => $personel->id],
             [
@@ -316,10 +326,10 @@ class EktaAdminController extends Controller
 
         // Catat Audit Trail
         AuditLog::record(
-            'CREATE',
+            $previous ? 'UPDATE' : 'CREATE',
             'Ekta',
             $ekta->id,
-            null,
+            $previous,
             [
                 'nomor_kta'   => $ekta->nomor_kta,
                 'personel_id' => $personel->id,
@@ -329,7 +339,7 @@ class EktaAdminController extends Controller
         );
 
         // Hapus session otorisasi OTP
-        session()->forget(['ekta_otp_code', 'ekta_otp_expires_at', 'ekta_otp_verified']);
+        session()->forget(['ekta_otp_code', 'ekta_otp_expires_at', 'ekta_otp_verified', 'ekta_otp_attempts']);
 
         return redirect()->back()->with('success', "E-KTA atas nama {$personel->full_name} berhasil diterbitkan dengan nomor {$ekta->nomor_kta}.");
     }
