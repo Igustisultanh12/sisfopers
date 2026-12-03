@@ -48,6 +48,8 @@ class BroadcastResponseController extends Controller
 
         // 2. Tarik informasi data diri personel yang sedang aktif
         $personel = Auth::user()->getPersonelOrAutoCreate();
+        // Sama seperti daftar di index(): hanya broadcast untuk semua matra atau matranya sendiri.
+        abort_unless(in_array($broadcast->matra, [null, '', 'ALL', $personel->matra], true), 404);
 
         if (!$personel) {
             return redirect()->route('personel.dashboard')->with('error', 'Akses ditolak, profil administrasi Anda tidak ditemukan.');
@@ -79,6 +81,7 @@ class BroadcastResponseController extends Controller
         $user = Auth::user();
         $personel = $user->getPersonelOrAutoCreate();
         $broadcast = Broadcast::where('uuid', $uuid)->firstOrFail();
+        abort_unless(in_array($broadcast->matra, [null, '', 'ALL', $personel->matra], true), 404);
 
         BroadcastResponse::updateOrCreate(
             [

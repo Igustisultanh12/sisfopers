@@ -476,6 +476,10 @@ class ApiAdminController extends Controller
         }
 
         $settings = \App\Models\Setting::all()->pluck('value', 'key');
+        // Rahasia tidak dikirim ke klien.
+        foreach (['wa_api_key', 'coturn_secret', 'metered_api_key', 'agora_app_certificate', 'turnstile_secret_key', 'mail_password'] as $sk) {
+            unset($settings[$sk]);
+        }
         return response()->json([
             'success' => true,
             'settings' => $settings
@@ -503,7 +507,7 @@ class ApiAdminController extends Controller
         ]);
 
         foreach ($rules as $key => $value) {
-            if ($key === 'wa_api_key' && empty($value)) {
+            if (in_array($key, ['wa_api_key', 'coturn_secret', 'metered_api_key', 'agora_app_certificate', 'turnstile_secret_key', 'mail_password'], true) && empty($value)) {
                 continue; // Pertahankan token lama jika input dikosongkan
             }
             \App\Models\Setting::updateOrCreate(['key' => $key], ['value' => $value]);
@@ -526,7 +530,9 @@ class ApiAdminController extends Controller
             return response()->json(['success' => false, 'message' => 'Unauthorized role.'], 403);
         }
 
-        $settingController = new \App\Http\Controllers\Admin\SettingController();
+        // Peran admin sudah diperiksa di atas; konstruktor SettingController membaca guard web
+        // (null untuk token Sanctum) sehingga selalu 403 — lewati konstruktornya.
+        $settingController = (new \ReflectionClass(\App\Http\Controllers\Admin\SettingController::class))->newInstanceWithoutConstructor();
         return $settingController->testWaConnection();
     }
 

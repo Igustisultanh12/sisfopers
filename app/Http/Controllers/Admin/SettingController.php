@@ -10,6 +10,9 @@ use Inertia\Inertia;
 
 class SettingController extends Controller
 {
+    /** Kunci pengaturan rahasia: tulis-saja, tidak pernah dikirim ke klien. */
+    private const SECRET_KEYS = ['wa_api_key', 'coturn_secret', 'metered_api_key', 'agora_app_certificate', 'turnstile_secret_key', 'mail_password', 'mail_username'];
+
     // Pengaturan sistem & secret gateway hanya boleh diakses/diubah ADMIN.
     public function __construct()
     {
@@ -20,7 +23,14 @@ class SettingController extends Controller
     public function index()
     {
         $settings = Setting::all()->pluck('value', 'key');
-        return Inertia::render('Admin/Setting/Index', ['settings' => $settings]);
+        // Rahasia tidak dikirim ke browser (bahkan untuk admin); form memperlakukan isian
+        // kosong sebagai "pertahankan nilai lama".
+        $secretsSet = [];
+        foreach (self::SECRET_KEYS as $sk) {
+            $secretsSet[$sk] = !empty($settings[$sk] ?? null);
+            unset($settings[$sk]);
+        }
+        return Inertia::render('Admin/Setting/Index', ['settings' => $settings, 'secretsSet' => $secretsSet]);
     }
 
     public function update(Request $request)
@@ -54,8 +64,8 @@ class SettingController extends Controller
         ]);
 
         foreach ($validated as $key => $value) {
-            if ($key === 'wa_api_key' && empty($value)) {
-                continue; // Pertahankan token lama jika input dikosongkan
+            if (in_array($key, self::SECRET_KEYS, true) && ($value === null || $value === '')) {
+                continue; // Pertahankan rahasia lama jika input dikosongkan
             }
             
             if (in_array($key, ['login_background', 'favicon', 'logo_tni', 'logo_ad', 'logo_al', 'logo_au'])) {
@@ -102,7 +112,7 @@ class SettingController extends Controller
             );
         }
 
-        if ($request->has('turnstile_secret_key')) {
+        if ($request->filled('turnstile_secret_key')) {
             Setting::updateOrCreate(
                 ['key' => 'turnstile_secret_key'],
                 ['value' => trim((string)$request->input('turnstile_secret_key', ''))]

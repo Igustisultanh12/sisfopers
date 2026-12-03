@@ -36,6 +36,12 @@ class ApkInspector
         if ($zip->open($apkPath) !== true) {
             return null;
         }
+        // Batasi ukuran sebelum dekompresi (cegah zip bomb menghabiskan memori).
+        $stat = $zip->statName('AndroidManifest.xml');
+        if (!$stat || ($stat['size'] ?? 0) > 2 * 1024 * 1024) {
+            $zip->close();
+            return null;
+        }
         $xml = $zip->getFromName('AndroidManifest.xml');
         $zip->close();
         if (!is_string($xml) || $xml === '') {

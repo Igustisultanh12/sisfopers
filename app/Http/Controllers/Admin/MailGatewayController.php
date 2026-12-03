@@ -35,7 +35,9 @@ class MailGatewayController extends Controller
             'mail_host'         => $settings['mail_host'] ?? config('mail.mailers.smtp.host', 'smtp.gmail.com'),
             'mail_port'         => $settings['mail_port'] ?? config('mail.mailers.smtp.port', '587'),
             'mail_username'     => $settings['mail_username'] ?? config('mail.mailers.smtp.username', ''),
-            'mail_password'     => $settings['mail_password'] ?? config('mail.mailers.smtp.password', ''),
+            // Kata sandi SMTP tidak dikirim ke browser; kosong = pertahankan yang tersimpan.
+            'mail_password'     => '',
+            'mail_password_set' => !empty($settings['mail_password'] ?? config('mail.mailers.smtp.password')),
             'mail_encryption'   => $settings['mail_encryption'] ?? config('mail.mailers.smtp.encryption', 'tls'),
             'mail_from_address' => $settings['mail_from_address'] ?? config('mail.from.address', 'no-reply@sisfoperskc.my.id'),
             'mail_from_name'    => $settings['mail_from_name'] ?? config('mail.from.name', 'Sisfoperskc'),
@@ -83,6 +85,11 @@ class MailGatewayController extends Controller
             'mail_from_name',
             'enable_email_otp',
         ];
+
+        // Kata sandi kosong = pertahankan nilai lama.
+        if (!$request->filled('mail_password')) {
+            $request->merge(['mail_password' => Setting::where('key', 'mail_password')->value('value') ?? config('mail.mailers.smtp.password', '')]);
+        }
 
         foreach ($keys as $key) {
             $val = $request->input($key, '');

@@ -164,7 +164,7 @@
                 <input 
                   type="text" 
                   v-model="form.coturn_secret" 
-                  placeholder="sisfoperskc2026secret" 
+                  placeholder="Kosongkan untuk mempertahankan secret tersimpan" 
                   class="w-full px-3.5 py-2 bg-white border border-[#E2E8F0] rounded-xl text-xs font-mono outline-none focus:border-[#2563EB]" 
                 />
               </div>
@@ -214,7 +214,7 @@
                 <input 
                   type="text" 
                   v-model="form.agora_app_certificate" 
-                  placeholder="Contoh: f20e73efeed44842b2d861723549f8ea" 
+                  placeholder="Kosongkan untuk mempertahankan sertifikat tersimpan" 
                   class="w-full px-3.5 py-2 bg-white border border-[#E2E8F0] rounded-xl text-xs font-mono outline-none focus:border-[#2563EB]" 
                 />
               </div>
@@ -471,14 +471,14 @@ const form = useForm({
   under_maintenance: props.settings.under_maintenance || '0',
   turnstile_enabled: props.settings.turnstile_enabled || '0',
   turnstile_site_key: props.settings.turnstile_site_key || '',
-  turnstile_secret_key: props.settings.turnstile_secret_key || '',
+  turnstile_secret_key: '', // rahasia: tidak dikirim server; kosong = pertahankan nilai lama
   coturn_host: props.settings.coturn_host || '',
   coturn_port: props.settings.coturn_port || '3478',
-  coturn_secret: props.settings.coturn_secret || 'sisfoperskc2026secret',
+  coturn_secret: '', // rahasia: tidak dikirim server; kosong = pertahankan nilai lama
   metered_app_name: props.settings.metered_app_name || '',
-  metered_api_key: props.settings.metered_api_key || '',
+  metered_api_key: '', // rahasia: tidak dikirim server; kosong = pertahankan nilai lama
   agora_app_id: props.settings.agora_app_id || '19daeb63b0ec46f2b02197c9fbbe81d6',
-  agora_app_certificate: props.settings.agora_app_certificate || 'f20e73efeed44842b2d861723549f8ea',
+  agora_app_certificate: '', // rahasia: tidak dikirim server; kosong = pertahankan nilai lama
   login_background: null,
   logo_tni: null,
   logo_ad: null,

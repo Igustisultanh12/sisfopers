@@ -15,7 +15,9 @@ return [
     |
     */
 
-    'paths' => ['api/*', 'admin/*', 'personel/*', 'documents/*', 'sanctum/csrf-cookie'],
+    // Hanya API (aplikasi Android memakai token Bearer, bukan cookie). Halaman web same-origin
+    // tidak perlu CORS; dulu origin apa pun dipantulkan dengan credentials untuk admin/personel.
+    'paths' => ['api/*'],
 
     'allowed_methods' => ['*'],
 
@@ -29,6 +31,6 @@ return [
 
     'max_age' => 0,
 
-    'supports_credentials' => true,
+    'supports_credentials' => false,
 
 ];
