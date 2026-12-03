@@ -69,6 +69,15 @@ class MobileController extends Controller
         // Aplikasi lama belum mengirim device_id: perlakukan sebagai perangkat tak dikenal
         $deviceId = preg_replace('/[^A-Za-z0-9_\-]/', '', (string) $request->input('device_id')) ?: 'legacy-' . sha1($deviceName . $request->userAgent());
 
+        $wait = \App\Support\LoginThrottle::blockedFor($request, $username);
+        if ($wait > 0) {
+            return response()->json([
+                'success' => false,
+                'code' => 'too_many_attempts',
+                'message' => \App\Support\LoginThrottle::message($wait),
+            ], 429);
+        }
+
         $actor = null;
         $user = User::where('username', $username)->first()
             ?? User::where('email', strtolower($username))->first();
@@ -97,6 +106,7 @@ class MobileController extends Controller
         }
 
         if (!$actor) {
+            \App\Support\LoginThrottle::failed($request, $username);
             return response()->json([
                 'success' => false,
                 'code' => 'invalid_credentials',
@@ -145,7 +155,9 @@ class MobileController extends Controller
         }
 
         DeviceGuard::forgetSameDevice($actor, $deviceId);
-        $token = $actor->createToken(DeviceGuard::tokenName($deviceId, $deviceName), ['*'])->plainTextToken;
+        \App\Support\LoginThrottle::succeeded($request, $username);
+        // Token berumur terbatas; selain itu token yang tidak dipakai 30 hari ditolak MobileBridge.
+        $token = $actor->createToken(DeviceGuard::tokenName($deviceId, $deviceName), ['*'], now()->addDays(180))->plainTextToken;
 
         return response()->json([
             'success' => true,

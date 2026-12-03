@@ -163,8 +163,9 @@ class DeviceGuard
                 Log::warning('DeviceGuard push: ' . $e->getMessage());
             }
         }
-        $count = self::mobileTokens($actor)->count();
-        self::mobileTokens($actor)->delete();
+        // Semua token API akun ini (termasuk token login lama 'flutter_auth_token' yang dulu lolos).
+        $count = $actor->tokens()->count();
+        $actor->tokens()->delete();
         MobileDevice::where('tokenable_type', $type)->where('tokenable_id', $actor->getKey())->delete();
         return $count;
     }
@@ -195,4 +196,33 @@ class DeviceGuard
         }
         return Pju::where('username', $identity)->first() ?? Pju::where('email', strtolower($identity))->first();
     }
-}
+
+    /**
+     * Setelah kata sandi diganti/di-reset: cabut semua kredensial lain akun ini
+     * (token API, perangkat push, cookie "ingat saya", sesi web lain).
+     * $keepSessionId = sesi web saat ini yang tetap dipertahankan (ganti kata sandi dari profil).
+     */
+    public static function revokeOtherCredentials(Model $actor, ?string $keepSessionId = null): void
+    {
+        try {
+            if (method_exists($actor, 'tokens')) {
+                $actor->tokens()->delete();
+            }
+            MobileDevice::where('tokenable_type', get_class($actor))->where('tokenable_id', $actor->getKey())->delete();
+            $actor->setRememberToken(Str::random(60));
+            $actor->timestamps = false;
+            $actor->save();
+        } catch (\Throwable $e) {
+            Log::warning('DeviceGuard revoke: ' . $e->getMessage());
+        }
+        if ($actor instanceof User && config('session.driver') === 'database') {
+            try {
+                DB::table(config('session.table', 'sessions'))
+                    ->where('user_id', $actor->getKey())
+                    ->when($keepSessionId, fn ($q) => $q->where('id', '!=', $keepSessionId))
+                    ->delete();
+            } catch (\Throwable $e) {
+                // abaikan
+            }
+        }
+    }}

@@ -12,6 +12,9 @@ use Inertia\Inertia;
 
 class ForgotNikcController extends Controller
 {
+    /** Satu pesan untuk semua kegagalan agar tidak membocorkan NIK yang terdaftar. */
+    private const MISMATCH_MESSAGE = 'Data personel dengan kombinasi Nama Lengkap, Tanggal Lahir, dan NIK tersebut tidak ditemukan atau tidak cocok. Mohon periksa kembali kesesuaian data Anda.';
+
     /**
      * Tampilkan halaman formulir Lupa NIKC
      */
@@ -105,12 +108,13 @@ class ForgotNikcController extends Controller
                 }
             }
 
-            if ($personelDob && $dobInput && $personelDob !== $dobInput) {
+            // Tanggal lahir wajib diisi dan cocok (dulu dilewati bila input tidak valid).
+            if (!$personelDob || !$dobInput || $personelDob !== $dobInput) {
                 return Inertia::render('Auth/ForgotNikc', [
                     'settings' => $settings,
                     'result'   => [
                         'status'  => 'NOT_FOUND',
-                        'message' => 'Data personel dengan kombinasi Nama Lengkap, Tanggal Lahir, dan NIK tersebut tidak cocok. Mohon periksa kembali kesesuaian data Anda.',
+                        'message' => self::MISMATCH_MESSAGE,
                     ],
                     'input'    => [
                         'full_name' => $request->full_name,
@@ -129,16 +133,16 @@ class ForgotNikcController extends Controller
             $dbNameNorm = $normalizeName($personel->full_name);
             $inputNameNorm = $normalizeName($request->full_name);
 
-            $isNameMatch = ($dbNameNorm === $inputNameNorm)
-                || str_contains($dbNameNorm, $inputNameNorm)
-                || str_contains($inputNameNorm, $dbNameNorm);
+            // Nama wajib sama persis setelah normalisasi. Dulu cukup "mengandung", sehingga
+            // isian '.' (menjadi string kosong) selalu cocok dan membuka data orang lain.
+            $isNameMatch = strlen($inputNameNorm) >= 3 && hash_equals($dbNameNorm, $inputNameNorm);
 
             if (!$isNameMatch) {
                 return Inertia::render('Auth/ForgotNikc', [
                     'settings' => $settings,
                     'result'   => [
                         'status'  => 'NOT_FOUND',
-                        'message' => 'Data personel dengan kombinasi Nama Lengkap, Tanggal Lahir, dan NIK tersebut tidak cocok. Mohon periksa kembali penulisan nama Anda.',
+                        'message' => self::MISMATCH_MESSAGE,
                     ],
                     'input'    => [
                         'full_name' => $request->full_name,
@@ -152,7 +156,7 @@ class ForgotNikcController extends Controller
                 'settings' => $settings,
                 'result'   => [
                     'status'  => 'NOT_FOUND',
-                    'message' => 'Data personel dengan kombinasi Nama Lengkap, Tanggal Lahir, dan NIK tersebut tidak ditemukan dalam pangkalan data kami.',
+                    'message' => self::MISMATCH_MESSAGE,
                 ],
                 'input'    => [
                     'full_name' => $request->full_name,
@@ -194,7 +198,7 @@ class ForgotNikcController extends Controller
         $verificationUrl = url('/verifikasi/ekta/' . $verifyCode);
         $qrCodeUrl = 'https://api.qrserver.com/v1/create-qr-code/?size=220x220&margin=0&data=' . urlencode($verificationUrl);
 
-        $photoUrl = $this->resolvePhotoBase64($personel->photo_profile);
+        
 
         return Inertia::render('Auth/ForgotNikc', [
             'settings' => $settings,
@@ -202,11 +206,12 @@ class ForgotNikcController extends Controller
                 'status'           => 'FOUND_WITH_ACCOUNT',
                 'full_name'        => $personel->full_name,
                 'nikc'             => $personel->nikc,
-                'address'          => $personel->address ?: '-',
+                // Alamat & foto tidak lagi ditampilkan: halaman publik ini cukup menampilkan NIKC.
+                'address'          => '-',
                 'angkatan'         => $personel->angkatan ?: '-',
                 'pangkat'          => Personel::formatShortRank($personel->pangkat),
                 'matra'            => $personel->matra ?: 'AD',
-                'photo_url'        => $photoUrl,
+                'photo_url'        => null,
                 'verify_code'      => $verifyCode,
                 'verification_url' => $verificationUrl,
                 'qr_code_url'      => $qrCodeUrl,

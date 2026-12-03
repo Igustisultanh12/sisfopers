@@ -112,6 +112,9 @@ class ProfileController extends Controller
             'password' => Hash::make($request->password),
         ]);
 
+        // Cabut sesi lain, token aplikasi, dan cookie "ingat saya" (sesi ini tetap).
+        \App\Support\DeviceGuard::revokeOtherCredentials($request->user(), $request->session()->getId());
+
         $request->user()->notify(new \App\Notifications\SystemNotification(
             'Kata Sandi Diperbarui',
             'Kata sandi keamanan gerbang masuk Anda berhasil diperbarui.',

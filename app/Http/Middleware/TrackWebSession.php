@@ -26,12 +26,15 @@ class TrackWebSession
                 continue;
             }
             $session = $request->session();
+            // web_login_at kini ditulis saat login (AuthController). Sesi tanpa catatan dianggap
+            // lebih lama dari pencabutan mana pun, sehingga "akhiri sesi web" tetap berlaku.
             $loginAt = (int) $session->get('web_login_at', 0);
-            if ($loginAt === 0) {
+            $revokedAt = DeviceGuard::webRevokedAt($actor);
+            if ($loginAt === 0 && $revokedAt === 0) {
                 $loginAt = now()->timestamp;
                 $session->put('web_login_at', $loginAt);
             }
-            if ($loginAt <= DeviceGuard::webRevokedAt($actor)) {
+            if ($revokedAt > 0 && $loginAt <= $revokedAt) {
                 Auth::guard($guard)->logout();
                 $session->invalidate();
                 $session->regenerateToken();

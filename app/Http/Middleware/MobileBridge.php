@@ -88,6 +88,13 @@ class MobileBridge
             foreach ($transient as $k) {
                 unset($data[$k]);
             }
+            // Status login guard tidak boleh ikut tersimpan: identitas hanya dari token
+            // (dulu token PJU bisa menyimpan login akun lain selama 6 jam).
+            foreach (array_keys($data) as $k) {
+                if (preg_match('/^(login_|password_hash_)/', (string) $k)) {
+                    unset($data[$k]);
+                }
+            }
             if (empty($data)) {
                 Cache::forget($key);
             } else {
@@ -107,6 +114,14 @@ class MobileBridge
 
         $token = PersonalAccessToken::findToken($bearer);
         if (!$token || ($token->expires_at && $token->expires_at->isPast())) {
+            return;
+        }
+
+        // Token yang tidak dipakai lebih dari STALE_DAYS hari dianggap kedaluwarsa (dulu token
+        // tidak pernah habis masa berlakunya).
+        $lastActive = $token->last_used_at ?: $token->created_at;
+        if ($lastActive && $lastActive->lt(now()->subDays(\App\Support\DeviceGuard::STALE_DAYS))) {
+            $token->delete();
             return;
         }
 

@@ -17,11 +17,17 @@ class ApiAuthController extends Controller
             'password' => 'required|string',
         ]);
 
+        $wait = \App\Support\LoginThrottle::blockedFor($request, (string) $request->username);
+        if ($wait > 0) {
+            return response()->json(['success' => false, 'message' => \App\Support\LoginThrottle::message($wait)], 429);
+        }
+
         $user = User::where('username', $request->username)
             ->orWhere('email', $request->username)
             ->first();
 
         if (!$user || !Hash::check($request->password, $user->password)) {
+            \App\Support\LoginThrottle::failed($request, (string) $request->username);
             return response()->json([
                 'success' => false,
                 'message' => 'Username atau password salah.'
@@ -35,7 +41,9 @@ class ApiAuthController extends Controller
             ], 403);
         }
 
-        $token = $user->createToken('flutter_auth_token')->plainTextToken;
+        \App\Support\LoginThrottle::succeeded($request, (string) $request->username);
+        // Token berumur terbatas (dulu tidak pernah kedaluwarsa).
+        $token = $user->createToken('flutter_auth_token', ['*'], now()->addDays(90))->plainTextToken;
 
         return response()->json([
             'success' => true,

@@ -83,6 +83,9 @@ class PasswordResetOtpController extends Controller
             'password' => Hash::make($request->password),
         ]);
 
+        // Kata sandi di-reset: semua sesi, token aplikasi, dan cookie "ingat saya" lama dicabut.
+        \App\Support\DeviceGuard::revokeOtherCredentials($user);
+
         // Bersihkan OTP agar tidak bisa dipakai ulang
         $personel->update([
             'reset_password_otp'             => null,

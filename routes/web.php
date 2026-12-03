@@ -57,11 +57,11 @@ Route::post('/lepas-perangkat/confirm', [\App\Http\Controllers\Auth\DeviceReleas
 
 // PORTAL VERIFIKASI DOKUMEN PUBLIK (Bisa di-scan via HP tanpa login)
 Route::get('/verify-doc/{verify_code}', [\App\Http\Controllers\Public\DocumentVerificationController::class, 'show'])->name('public.verify-doc');
-Route::get('/verifikasi/ekta/{code}', [\App\Http\Controllers\Public\EktaVerificationController::class, 'show'])->name('ekta.verify.public');
+Route::get('/verifikasi/ekta/{code}', [\App\Http\Controllers\Public\EktaVerificationController::class, 'show'])->middleware('throttle:30,1')->name('ekta.verify.public');
 
 // Rute Pengecekan NIKC & Pengajuan SKEP Publik (Digunakan Saat Form Registrasi)
-Route::match(['get', 'post'], '/skep/check', [SkepPublicController::class, 'checkNikc'])->name('skep.check');
-Route::match(['get', 'post'], '/skep/request', [SkepPublicController::class, 'submitRequest'])->name('skep.request');
+Route::match(['get', 'post'], '/skep/check', [SkepPublicController::class, 'checkNikc'])->middleware('throttle:20,1')->name('skep.check');
+Route::match(['get', 'post'], '/skep/request', [SkepPublicController::class, 'submitRequest'])->middleware('throttle:10,1')->name('skep.request');
 
 // Rute Tautan Langsung (Direct Link) Formulir Terbuka / Rekrutmen Personel
 // Rute Layanan Bantuan Lupa NIKC Personel
@@ -70,7 +70,7 @@ Route::post('/lupa-nikc', [\App\Http\Controllers\Auth\ForgotNikcController::clas
 
 Route::middleware('guest')->group(function () {
     Route::get('/login', [AuthController::class, 'showLogin'])->name('login');
-    Route::post('/login', [AuthController::class, 'login']);
+    Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:30,1');
     Route::get('/register', [AuthController::class, 'showRegister'])->name('register');
     Route::post('/register', [AuthController::class, 'register']);
     
@@ -80,7 +80,7 @@ Route::middleware('guest')->group(function () {
 
 // Modul Konferensi Video Dinas & Akses Tamu Luar (Agora RTC)
 Route::get('/vicon/join/{code?}', [\App\Http\Controllers\Vicon\ViconController::class, 'guestJoinView'])->name('vicon.guest.join');
-Route::post('/vicon/join/{code?}', [\App\Http\Controllers\Vicon\ViconController::class, 'guestJoinProcess'])->name('vicon.guest.process');
+Route::post('/vicon/join/{code?}', [\App\Http\Controllers\Vicon\ViconController::class, 'guestJoinProcess'])->middleware('throttle:10,1')->name('vicon.guest.process');
 Route::get('/vicon/room/{code}', [\App\Http\Controllers\Vicon\ViconController::class, 'guestRoomView'])->name('vicon.guest.room');
 Route::get('/vicon/{uuid}/token', [\App\Http\Controllers\Vicon\ViconController::class, 'getAgoraToken'])->name('vicon.token');
 Route::get('/vicon/{uuid}/sync', [\App\Http\Controllers\Vicon\ViconController::class, 'syncRoomState'])->name('vicon.sync');
@@ -564,11 +564,11 @@ Route::middleware(['auth', 'role:personel,admin,kordinator_angkatan,kordinator_m
     
     // Gerbang Validasi Alur Pertama (Bebas dari profile_complete untuk mencegah infinite loop)
     Route::get('/face-verification', [FaceVerificationController::class, 'index'])->name('face-verification');
-    Route::post('/face-verification', [FaceVerificationController::class, 'store'])->name('face-verification.store');
-    Route::post('/face-verification/verify-otp', [FaceVerificationController::class, 'store'])->name('face-verification.verify-otp');
+    Route::post('/face-verification', [FaceVerificationController::class, 'store'])->middleware('throttle:10,1')->name('face-verification.store');
+    Route::post('/face-verification/verify-otp', [FaceVerificationController::class, 'store'])->middleware('throttle:10,1')->name('face-verification.verify-otp');
     Route::post('/face-verification/request-otp', [FaceVerificationController::class, 'requestOtp'])->name('face-verification.request-otp');
     Route::post('/face-verification/otp-request', [FaceVerificationController::class, 'requestOtp'])->name('face-verification.otp-request');
-    Route::post('/face-verification/otp-manual', [\App\Http\Controllers\Admin\OtpManualController::class, 'verifyManual'])->name('face-verification.otp-manual');
+    Route::post('/face-verification/otp-manual', [\App\Http\Controllers\Admin\OtpManualController::class, 'verifyManual'])->middleware('throttle:10,1')->name('face-verification.otp-manual');
     
     // Gerbang Validasi Alur Kedua (Bebas dari profile_complete karena bertindak sebagai halaman pengisian)
     Route::get('/sinyalmen/lengkap', [SinyalmenController::class, 'create'])->name('sinyalmen.create');
@@ -629,7 +629,7 @@ Route::middleware(['auth', 'role:personel,admin,kordinator_angkatan,kordinator_m
 
         // Modul Vicon Dinas Personel Komcad
         Route::get('/vicon', [\App\Http\Controllers\Vicon\ViconController::class, 'personelIndex'])->name('vicon.index');
-        Route::post('/vicon/join', [\App\Http\Controllers\Vicon\ViconController::class, 'personelJoin'])->name('vicon.join');
+        Route::post('/vicon/join', [\App\Http\Controllers\Vicon\ViconController::class, 'personelJoin'])->middleware('throttle:10,1')->name('vicon.join');
         Route::get('/vicon/{uuid}', [\App\Http\Controllers\Vicon\ViconController::class, 'personelRoom'])->name('vicon.room');
 
         // Modul E-KTA Anggota (Tahap Pengembangan)

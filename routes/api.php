@@ -40,7 +40,7 @@ Route::get('/settings/public', function () {
 });
 
 // Public API routes
-Route::post('/auth/login', [ApiAuthController::class, 'login']);
+Route::post('/auth/login', [ApiAuthController::class, 'login'])->middleware('throttle:10,1');
 
 // Protected API routes (Wajib menyertakan Bearer Token Sanctum)
 // EnsureAccountActive menolak token milik akun yang telah dinonaktifkan.

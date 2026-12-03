@@ -70,6 +70,11 @@ class AuthController extends Controller
             'password' => 'required|string',
         ]);
 
+        $wait = \App\Support\LoginThrottle::blockedFor($request, $credentials['username']);
+        if ($wait > 0) {
+            return back()->withErrors(['username' => \App\Support\LoginThrottle::message($wait)])->withInput($request->only('username'));
+        }
+
         if (Auth::attempt(['username' => $credentials['username'], 'password' => $credentials['password']], $request->boolean('remember'))) {
             $user = Auth::user();
 
@@ -90,6 +95,9 @@ class AuthController extends Controller
             ]);
 
             $request->session()->regenerate();
+            \App\Support\LoginThrottle::succeeded($request, $credentials['username']);
+            // Waktu login dicatat sekarang agar "akhiri sesi web" dari aplikasi berlaku untuk sesi ini.
+            $request->session()->put('web_login_at', now()->timestamp);
 
             if ($user->hasRole('admin')) {
                 return redirect()->intended(route('admin.dashboard'));
@@ -109,6 +117,9 @@ class AuthController extends Controller
             if ($user->hasRole('kordinator_angkatan') || $user->hasRole('kordinator_matra')) {
                 return redirect()->intended(route('kordinator.dashboard'));
             }
+
+            // Peran tidak dikenal: jangan biarkan sesi web tetap login sambil menampilkan pesan gagal.
+            Auth::guard('web')->logout();
         }
 
         // 2. Cek Login Akun PJU (Tabel Terpisah pjus)
@@ -123,9 +134,12 @@ class AuthController extends Controller
             }
 
             $request->session()->regenerate();
+            \App\Support\LoginThrottle::succeeded($request, $credentials['username']);
+            $request->session()->put('web_login_at', now()->timestamp);
             return redirect()->intended(route('pju.dashboard'));
         }
 
+        \App\Support\LoginThrottle::failed($request, $credentials['username']);
         return back()->withErrors(['username' => 'Kredensial login tidak cocok dengan data kami.']);
     }
 
@@ -168,7 +182,7 @@ class AuthController extends Controller
             'matra' => 'required|in:AD,AL,AU',
             'angkatan' => 'required|string|max:4',
             'pangkat' => ['required', Rule::exists('master_kepangkatan', 'nama')->where('is_active', true)],
-            'nikc' => ['required', 'digits:17', 'numeric', new NikcFormatRule($request->input('province'), $request->input('dob'), $request->input('pangkat')), 'unique:personels,nikc'],
+            'nikc' => ['required', 'digits:17', 'numeric', new NikcFormatRule($request->input('province'), $request->input('dob'), $request->input('pangkat')), 'unique:personels,nikc', 'unique:users,username'],
             'sumber_rekrutmen' => 'required|in:Reguler,SPPI,PNS', // Bidang rekrutmen baru
             'pob' => 'required|string|max:255',
             'dob' => 'required|date',
@@ -180,7 +194,7 @@ class AuthController extends Controller
             'village' => 'nullable|string|max:255',
             'postal_code' => 'nullable|string|max:10',
             'photo_profile' => 'required|image|mimes:jpeg,png,jpg,webp,gif,svg,bmp,heic,heif,avif|max:10240',
-            'ktp_document' => 'required|image|mimes:jpeg,png,jpg,pdf|max:10240',
+            'ktp_document' => 'required|file|mimes:jpeg,png,jpg,pdf|max:10240',
             'password' => 'required|string|min:8|confirmed',
             'is_asn' => 'boolean',
         ];
@@ -343,7 +357,8 @@ $ktpPath = $request->file('ktp_document')->store('personel/documents', 'private'
             return redirect()->route('login')->with('success', 'Pendaftaran berhasil. Silakan tunggu verifikasi admin untuk mengaktifkan akun Anda.');
         } catch (\Exception $e) {
             DB::rollBack();
-            return back()->withErrors(['error' => 'Gagal melakukan registrasi: ' . $e->getMessage()]);
+            \Illuminate\Support\Facades\Log::error('Registrasi gagal: ' . $e->getMessage());
+            return back()->withErrors(['error' => 'Gagal melakukan registrasi. Silakan coba lagi atau hubungi admin.']);
         }
     }
 

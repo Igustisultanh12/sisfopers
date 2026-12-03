@@ -174,9 +174,18 @@ class FaceVerificationController extends Controller
 
         $otpData = session()->get('account_verification_otp');
 
-        if (!$otpData || now()->greaterThan($otpData['expires_at']) || $otpData['code'] !== $request->otp) {
+        // Maksimal 5 kali salah per personel; setelah itu OTP dihanguskan (dulu tanpa batas).
+        $attemptKey = 'acct-otp:' . $personel->id;
+        if (\Illuminate\Support\Facades\RateLimiter::tooManyAttempts($attemptKey, 5)) {
+            session()->forget('account_verification_otp');
+            return back()->withErrors(['otp' => 'Terlalu banyak percobaan salah. Silakan minta kode OTP baru setelah beberapa menit.']);
+        }
+
+        if (!$otpData || now()->greaterThan($otpData['expires_at']) || !hash_equals((string) $otpData['code'], (string) $request->otp)) {
+            \Illuminate\Support\Facades\RateLimiter::hit($attemptKey, 900);
             return back()->withErrors(['otp' => 'Kode OTP tidak cocok atau telah kedaluwarsa. Silakan request kode baru.']);
         }
+        \Illuminate\Support\Facades\RateLimiter::clear($attemptKey);
 
         // Hapus session OTP
         session()->forget('account_verification_otp');

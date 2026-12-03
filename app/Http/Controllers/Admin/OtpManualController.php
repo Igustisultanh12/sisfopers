@@ -169,9 +169,18 @@ class OtpManualController extends Controller
             return back()->withErrors(['otp' => 'OTP manual Anda telah kedaluwarsa. Hubungi administrator untuk generate ulang.']);
         }
 
-        if ($personel->manual_otp !== $request->otp) {
+        // Maksimal 5 kali salah; setelah itu OTP manual dihanguskan dan admin perlu menerbitkan ulang.
+        $attemptKey = 'manual-otp:' . $personel->id;
+        if (!hash_equals((string) $personel->manual_otp, (string) $request->otp)) {
+            \Illuminate\Support\Facades\RateLimiter::hit($attemptKey, 86400);
+            if (\Illuminate\Support\Facades\RateLimiter::tooManyAttempts($attemptKey, 5)) {
+                $personel->update(['manual_otp' => null, 'manual_otp_expired_at' => null]);
+                \Illuminate\Support\Facades\RateLimiter::clear($attemptKey);
+                return back()->withErrors(['otp' => 'Terlalu banyak percobaan salah. OTP manual dibatalkan, hubungi administrator untuk menerbitkan ulang.']);
+            }
             return back()->withErrors(['otp' => 'Kode OTP tidak cocok. Periksa kembali lembar cetak OTP Anda.']);
         }
+        \Illuminate\Support\Facades\RateLimiter::clear($attemptKey);
 
         // OTP valid — tandai akun sebagai terverifikasi
         $personel->update([

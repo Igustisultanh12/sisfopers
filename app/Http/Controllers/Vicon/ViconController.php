@@ -380,7 +380,7 @@ class ViconController extends Controller
             return back()->with('error', 'Sesi rapat dinas ini telah resmi ditutup/berakhir.');
         }
 
-        if (!empty($room->guest_passcode) && $room->guest_passcode !== $request->input('passcode')) {
+        if (!empty($room->guest_passcode) && !hash_equals((string) $room->guest_passcode, (string) $request->input('passcode'))) {
             return back()->with('error', 'Kata sandi ruang rapat dinas tidak valid.');
         }
 
@@ -533,7 +533,7 @@ class ViconController extends Controller
         ]);
 
         if (!empty($room->guest_passcode)) {
-            if ($request->input('passcode') !== $room->guest_passcode) {
+            if (!hash_equals((string) $room->guest_passcode, (string) $request->input('passcode'))) {
                 return response()->json(['error' => 'Kata sandi ruang rapat tidak sesuai.'], 422);
             }
         }

@@ -27,7 +27,7 @@ class SkepPublicController extends Controller
         ]);
 
         $rateLimitKey = 'skep-check:' . $request->ip();
-        if (RateLimiter::tooManyAttempts($rateLimitKey, 120)) {
+        if (RateLimiter::tooManyAttempts($rateLimitKey, 20)) {
             return response()->json([
                 'message' => 'Terlalu banyak percobaan. Silakan coba kembali setelah 1 menit.',
             ], 429);
@@ -43,7 +43,6 @@ class SkepPublicController extends Controller
             ->exists();
 
         if ($alreadyRegistered) {
-            RateLimiter::clear($rateLimitKey);
             return response()->json([
                 'exists' => true,
                 'registered' => true,
@@ -55,7 +54,6 @@ class SkepPublicController extends Controller
             ->first();
 
         if ($skep) {
-            RateLimiter::clear($rateLimitKey);
             return response()->json([
                 'exists' => true,
                 'registered' => false,
@@ -67,8 +65,6 @@ class SkepPublicController extends Controller
                 ]
             ]);
         }
-
-        RateLimiter::clear($rateLimitKey);
         return response()->json([
             'exists' => false,
         ]);
@@ -79,7 +75,12 @@ class SkepPublicController extends Controller
      */
     public function submitRequest(Request $request)
     {
+        // Batas pengajuan per IP (dulu penghitung di-reset tiap respons sehingga tidak pernah membatasi).
         $rateLimitKey = 'skep-submit:' . $request->ip();
+        if (RateLimiter::tooManyAttempts($rateLimitKey, 10)) {
+            return back()->withErrors(['error' => 'Terlalu banyak pengajuan. Silakan coba kembali nanti.']);
+        }
+        RateLimiter::hit($rateLimitKey, 3600);
 
         if ($request->has('nikc')) {
             $request->merge(['nikc' => SkepData::reconstructNikc($request->nikc)]);
@@ -142,12 +143,10 @@ class SkepPublicController extends Controller
                 }
             }
 
-            RateLimiter::clear($rateLimitKey);
-
             return back()->with('success', 'Pengajuan verifikasi berkas SKEP berhasil dikirim. Harap tunggu pengecekan Admin dan notifikasi via WhatsApp.');
         } catch (\Exception $e) {
-            RateLimiter::clear($rateLimitKey);
-            return back()->withErrors(['error' => 'Gagal mengunggah berkas pengajuan: ' . $e->getMessage()]);
+            \Illuminate\Support\Facades\Log::error('Pengajuan SKEP gagal: ' . $e->getMessage());
+            return back()->withErrors(['error' => 'Gagal mengunggah berkas pengajuan. Silakan coba lagi atau hubungi admin.']);
         }
     }
 }
